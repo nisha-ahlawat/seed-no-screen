@@ -109,7 +109,7 @@ async def main() -> None:
                      "Bangalore and Pune both depend on news you don't have yet and their dates overlap.")
 
         step("2. Book the confirmed interview (needs your approval)")
-        await a.approve_flow(await a.call("request_booking", trip_id="T-MUM"))
+        await a.approve_flow(await a.call("book_item", trip_id="T-MUM", package="recommended"))
 
         step("3. News: hackathon selection confirmed -> Bangalore becomes eligible")
         say("user", "I got selected for the Bangalore hackathon finals!")
@@ -118,7 +118,7 @@ async def main() -> None:
         a.show_plan(plan)
         say("agent", "Congrats! Pune overlaps and ranks higher but is still pending, "
                      "so I'll book Bangalore on fully refundable fares.")
-        await a.approve_flow(await a.call("request_booking", trip_id="T-BLR"))
+        await a.approve_flow(await a.call("book_item", trip_id="T-BLR", package="recommended"))
 
         step("4. News: paper accepted -> overlapping Bangalore trip reconsidered")
         say("user", "My paper got accepted at the Pune conference.")
@@ -127,15 +127,19 @@ async def main() -> None:
         blr = next(t for t in plan["trips"] if t["trip_id"] == "T-BLR")
         say("agent", f"Pune ranks higher and the dates clash. Cancelling Bangalore gets back "
                      f"{blr.get('refund_estimate', 0):.0f}, which pays for Pune.")
-        await a.approve_flow(await a.call("request_cancellation", trip_id="T-BLR"))
-        await a.approve_flow(await a.call("request_booking", trip_id="T-PUN"))
+        await a.approve_flow(await a.call("cancel_booking", trip_id="T-BLR"))
+        await a.approve_flow(await a.call("book_item", trip_id="T-PUN", package="recommended"))
 
         step("5. Modify a confirmed booking")
         say("user", "Can I fly back from Mumbai instead of taking the overnight train?")
         mum = await a.call("explain_trip", trip_id="T-MUM")
-        train = next(b for b in mum["bookings"] if b["inventory_id"] == "TR-MD-202" and b["status"] == "confirmed")
-        await a.approve_flow(await a.call("request_modification", booking_id=train["id"],
-                                          new_inventory_id="FL-MD-103"))
+        train = next((b for b in mum["bookings"] if b["inventory_id"] == "TR-MD-202" and b["status"] == "confirmed"),
+                     None)
+        if train:
+            await a.approve_flow(await a.call("change_booking", booking_id=train["id"],
+                                              new_item_id="FL-MD-103"))
+        else:  # the traveller declined the Mumbai booking earlier, so there is no train to swap
+            say("agent", "There's no confirmed Mumbai return train to swap, so nothing to change here.")
 
         step("6. Financial reconciliation and audit trail")
         say("user", "Where did my money go?")
@@ -148,7 +152,8 @@ async def main() -> None:
         for e in await a.call("get_ledger"):
             print(f"  {DIM}#{e['id']:<3} {e['entry_type']:<7} {e['amount']:>9.0f}  {e['trip_id']:<6} {e['note']}{X}")
         exp = await a.call("explain_trip", trip_id="T-BLR")
-        say("agent", "Why Bangalore was cancelled: " + " ".join(exp["decision_history"][0]["reasons"]))
+        if exp.get("decision_history"):
+            say("agent", "Latest reasoning on Bangalore: " + " ".join(exp["decision_history"][0]["reasons"]))
 
 
 if __name__ == "__main__":
